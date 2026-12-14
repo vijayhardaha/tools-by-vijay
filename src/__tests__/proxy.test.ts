@@ -12,7 +12,11 @@
 
 import type { NextRequest } from 'next/server';
 import { NextRequest as NextRequestCtor } from 'next/server';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+// Keep these guard tests hermetic: the limiter allows every request so only
+// origin and body-size behavior is exercised here.
+vi.mock('@/utils/rate-limit', () => ({ checkRateLimit: vi.fn(async () => null) }));
 
 /** Production origin matching the env-pinned siteUrl(). */
 const ORIGIN = 'https://toolsbyvijay.vercel.app';
