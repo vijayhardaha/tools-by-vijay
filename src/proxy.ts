@@ -1,6 +1,8 @@
 import { NextResponse } from 'next/server';
 import type { NextRequest } from 'next/server';
 
+import { checkRateLimit } from '@/utils/rate-limit';
+import type { RateLimitKind, RateLimitResult } from '@/utils/rate-limit';
 import { siteUrl } from '@/utils/seo';
 
 /**
@@ -42,25 +44,113 @@ function isAllowedOrigin(uriString: string, allowed: string[]): boolean {
 }
 
 /**
- * Proxy function that guards API routes.
+ * Resolve the client IP used as the rate-limit identifier.
  *
- * - For mutating methods (POST, PUT, DELETE, PATCH): validates origin/referer
- *   against allowed origins (via URL parsing) to prevent CSRF.
- * - For safe methods (GET, HEAD): skips origin check directly-browsed URLs
- *   (like OG images) that don't send origin/referer headers.
- * - Enforces a body size limit on all requests. Requests with a declared
- *   `content-length` are checked cheaply; chunked requests (no
- *   `content-length`) are measured by consuming the stream and aborted the
- *   moment the limit is exceeded, so at most MAX_BODY_SIZE bytes are ever
- *   buffered.
+ * Prefers the first non-empty entry of the `x-forwarded-for` chain, then the
+ * trimmed `x-real-ip` header. Returns `null` when neither yields a value so
+ * the caller can fail open.
  *
- * Returns a 403 response for unknown origins and a 413 response for oversized bodies.
+ * @param {NextRequest} request - The incoming request object.
+ *
+ * @returns {string | null} The client identifier, or null when unavailable.
+ */
+function getClientIdentifier(request: NextRequest): string | null {
+  const forwardedFor = request.headers.get('x-forwarded-for');
+
+  if (forwardedFor) {
+    const first = forwardedFor
+      .split(',')
+      .map((entry) => entry.trim())
+      .find((entry) => entry.length > 0);
+
+    if (first) {
+      return first;
+    }
+  }
+
+  const realIp = request.headers.get('x-real-ip')?.trim();
+  return realIp || null;
+}
+
+/**
+ * Build the standard `X-RateLimit-*` response headers for a limiter result.
+ *
+ * @param {RateLimitResult} result - The limiter result to expose.
+ *
+ * @returns {Record<string, string>} Headers describing limit, remaining quota, and reset time.
+ */
+function rateLimitHeaders(result: RateLimitResult): Record<string, string> {
+  return {
+    'X-RateLimit-Limit': String(result.limit),
+    'X-RateLimit-Remaining': String(result.remaining),
+    'X-RateLimit-Reset': String(Math.ceil(result.reset / 1000)),
+  };
+}
+
+/**
+ * Proxy function that rate-limits pages and guards API routes.
+ *
+ * - Rate limiting: every matched non-OPTIONS request is checked against a
+ *   sliding window — 60 req/min for pages, 30 req/min for `/api/*` — keyed by
+ *   client IP. Allowed responses carry `X-RateLimit-*` headers; blocked
+ *   requests receive a 429 with `Retry-After` and `Cache-Control: no-store`.
+ *   Missing IPs and Redis failures fail open. OPTIONS requests bypass the
+ *   limiter entirely.
+ * - API routes only: for mutating methods (POST, PUT, DELETE, PATCH) validates
+ *   origin/referer against allowed origins (via URL parsing) to prevent CSRF;
+ *   safe methods (GET, HEAD) skip that check. Enforces a 2MB body limit —
+ *   declared `content-length` is checked cheaply, chunked requests are measured
+ *   while streaming and aborted the moment the limit is exceeded.
+ *
+ * Returns a 403 response for unknown origins, a 413 for oversized bodies, and
+ * a 429 when rate limited.
  *
  * @param {NextRequest} request - The incoming request object.
  *
  * @returns {Promise<NextResponse | undefined>} A response blocking the request, or NextResponse.next() to continue.
  */
 export async function proxy(request: NextRequest): Promise<NextResponse | undefined> {
+  // CORS preflight requests never touch the app; skip rate limiting.
+  if (request.method === 'OPTIONS') {
+    return NextResponse.next();
+  }
+
+  const { pathname } = request.nextUrl;
+  const isApi = pathname.startsWith('/api/');
+  const kind: RateLimitKind = isApi ? 'api' : 'page';
+  const identifier = getClientIdentifier(request);
+  let limitHeaders: Record<string, string> = {};
+
+  // No resolvable identifier or missing Redis credentials → skip and allow.
+  const result = identifier ? await checkRateLimit(kind, identifier) : null;
+
+  if (result) {
+    limitHeaders = rateLimitHeaders(result);
+
+    if (!result.success) {
+      const retryAfter = String(Math.max(1, Math.ceil((result.reset - Date.now()) / 1000)));
+      const headers = { ...limitHeaders, 'Retry-After': retryAfter, 'Cache-Control': 'no-store' };
+
+      if (isApi) {
+        return NextResponse.json({ error: 'Too many requests' }, { status: 429, headers });
+      }
+
+      return new NextResponse('Too many requests', {
+        status: 429,
+        headers: { ...headers, 'Content-Type': 'text/plain; charset=utf-8' },
+      });
+    }
+  }
+
+  // Public pages are not subject to origin or body-size checks.
+  if (!isApi) {
+    const response = NextResponse.next();
+    for (const [key, value] of Object.entries(limitHeaders)) {
+      response.headers.set(key, value);
+    }
+    return response;
+  }
+
   const method = request.method;
   const origin = request.headers.get('origin') || '';
   const referer = request.headers.get('referer') || '';
@@ -71,19 +161,19 @@ export async function proxy(request: NextRequest): Promise<NextResponse | undefi
 
     // Block mutating requests with no origin/referer
     if (!url) {
-      return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
+      return NextResponse.json({ error: 'Forbidden' }, { status: 403, headers: limitHeaders });
     }
 
     // Reject unknown origins (exact origin match via URL parsing)
     if (!isAllowedOrigin(url, ALLOWED_ORIGINS)) {
-      return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
+      return NextResponse.json({ error: 'Forbidden' }, { status: 403, headers: limitHeaders });
     }
   }
 
   // Fast path: a declared content-length is checked without touching the body
   const contentLength = request.headers.get('content-length');
   if (contentLength && parseInt(contentLength, 10) > MAX_BODY_SIZE) {
-    return NextResponse.json({ error: 'Request too large' }, { status: 413 });
+    return NextResponse.json({ error: 'Request too large' }, { status: 413, headers: limitHeaders });
   }
 
   // Chunked requests carry no content-length and would otherwise bypass the
@@ -99,13 +189,21 @@ export async function proxy(request: NextRequest): Promise<NextResponse | undefi
       received += value.byteLength;
       if (received > MAX_BODY_SIZE) {
         await reader.cancel();
-        return NextResponse.json({ error: 'Request too large' }, { status: 413 });
+        return NextResponse.json({ error: 'Request too large' }, { status: 413, headers: limitHeaders });
       }
     }
   }
 
   // Allow the request to proceed
-  return NextResponse.next();
+  const response = NextResponse.next();
+  for (const [key, value] of Object.entries(limitHeaders)) {
+    response.headers.set(key, value);
+  }
+  return response;
 }
 
-export const config = { matcher: '/api/:path*' };
+export const config = {
+  matcher: [
+    '/((?!_next/|favicon\\.ico$|robots\\.txt$|sitemap[^/]*\\.xml$|llms\\.txt$|paths\\.txt$|.*\\.(?:svg|png|jpg|jpeg|gif|webp|ico|css|js|woff|woff2|ttf|map)$).*)',
+  ],
+};
