@@ -81,15 +81,32 @@ bun run dev
 
 Open your browser at [http://localhost:3000](http://localhost:3000)
 
-### 🔑 Redis (optional) — API rate limiting
+### 🔑 Redis (optional) — page + API rate limiting
 
-The API route limiter is backed by a shared Vercel KV (Upstash Redis) store. To enable it, copy the example env file and fill in your credentials, or link **Storage → KV** in the Vercel dashboard (env vars are auto-injected, no code change needed):
+The site proxy (`src/proxy.ts`) rate-limits public pages and `/api/*` routes with Upstash Redis sliding windows, keyed by client IP. Static assets and SEO files (`_next/`, `favicon.ico`, `robots.txt`, `sitemap*.xml`, `llms.txt`, `paths.txt`, and common asset extensions) are left unthrottled.
+
+Default limits per client IP:
+
+- **Pages** — 60 requests / minute
+- **API routes** (`/api/*`) — 30 requests / minute
+
+To enable it, copy the example env file and fill in either credential pair, or link **Storage → KV (Upstash Redis)** in the Vercel dashboard (env vars are auto-injected, no code change needed):
 
 ```bash
 cp .env.example .env.local
 ```
 
-Rate limiting fails open (requests allowed) when Redis isn't configured, so the app runs fine without it — limits just aren't enforced.
+```bash
+# Preferred (Upstash names)
+UPSTASH_REDIS_REST_URL=
+UPSTASH_REDIS_REST_TOKEN=
+
+# Fallback (Vercel KV names) — used when the UPSTASH_* values are absent or empty
+KV_REST_API_URL=
+KV_REST_API_TOKEN=
+```
+
+Rate limiting **fails open**: requests are allowed when Redis isn't configured, when env values are empty, or when the Upstash check errors or times out (logged as a warning), so the site runs fine without a datastore — limits just aren't enforced. Blocked requests receive `429` with `Retry-After` and `Cache-Control: no-store` (JSON `{ "error": "Too many requests" }` for `/api/*`, plain text for pages); allowed responses include `X-RateLimit-Limit`, `X-RateLimit-Remaining`, and `X-RateLimit-Reset` headers.
 
 ## 🛠️ Tech Stack
 
