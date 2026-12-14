@@ -10,24 +10,48 @@
 import type { NextConfig } from 'next';
 
 const nextConfig: NextConfig = {
-  // --- Core runtime settings ---
-  // Enable React strict mode to surface unsafe lifecycles and other issues
-  // during development
+  // ---- Core runtime settings ----
   reactStrictMode: true,
 
-  // -----------------------------
-  // BUILD OPTIMIZATIONS
-  // -----------------------------
-  // Example: Power-user features (uncomment as needed)
-  /* compiler: {
-		// Removes console logs in production (except errors)
-		removeConsole: process.env.NODE_ENV === "production",
-	},
-	*/
-
-  // --- Security & headers ---
-  // Remove `X-Powered-By` header for a slightly improved security posture
+  // ---- Security & headers ----
   poweredByHeader: false,
+
+  // ---- Agent files ----
+  // Disable generated AGENTS.md agent rules and upgrade reminders
+  agentRules: false,
+  experimental: { agentUpgrade: false },
+
+  // --- Output ---
+  output: 'standalone',
+
+  // ---- Build optimizations ----
+  // Power-user features (adjust as needed)
+  compiler: {
+    // Removes console logs in production (except errors)
+    removeConsole: process.env.NODE_ENV === 'production',
+  },
+
+  // ---- Security headers ----
+  // Applied to every route to harden browsers against common attacks:
+  // clickjacking (CSP frame-ancestors / X-Frame-Options), MIME sniffing,
+  // referrer leakage, forced HTTPS upgrades (HSTS), and unneeded
+  // browser features (Permissions-Policy).
+  // Docs: https://nextjs.org/docs/app/api-reference/config/next-config-js/headers
+  headers() {
+    return [
+      {
+        source: '/(.*)',
+        headers: [
+          { key: 'X-Frame-Options', value: 'DENY' },
+          { key: 'X-Content-Type-Options', value: 'nosniff' },
+          { key: 'Referrer-Policy', value: 'strict-origin-when-cross-origin' },
+          { key: 'Permissions-Policy', value: 'camera=(), microphone=(), geolocation=()' },
+          { key: 'Strict-Transport-Security', value: 'max-age=63072000; includeSubDomains; preload' },
+          { key: 'Content-Security-Policy', value: "frame-ancestors 'self'" },
+        ],
+      },
+    ];
+  },
 
   // --- Redirects ---
   async redirects() {
@@ -62,9 +86,6 @@ const nextConfig: NextConfig = {
       { source: '/tools/qrcode-generator', destination: '/qrcode-generator', permanent: true },
     ];
   },
-
-  // --- Output ---
-  output: 'standalone',
 };
 
 export default nextConfig;
