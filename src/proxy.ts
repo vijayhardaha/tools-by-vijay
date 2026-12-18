@@ -88,14 +88,30 @@ function rateLimitHeaders(result: RateLimitResult): Record<string, string> {
 }
 
 /**
+ * Identify framework-marked speculative page requests.
+ *
+ * @param {NextRequest} request - The incoming request object.
+ *
+ * @returns {boolean} True when the request carries an explicit prefetch marker.
+ */
+function isPagePrefetch(request: NextRequest): boolean {
+  return (
+    request.headers.has('next-router-prefetch')
+    || request.headers.has('next-router-segment-prefetch')
+    || request.headers.get('purpose')?.toLowerCase() === 'prefetch'
+  );
+}
+
+/**
  * Proxy function that rate-limits pages and guards API routes.
  *
  * - Rate limiting: every matched non-OPTIONS request is checked against a
  *   sliding window — 60 req/min for pages, 30 req/min for `/api/*` — keyed by
- *   client IP. Allowed responses carry `X-RateLimit-*` headers; blocked
- *   requests receive a 429 with `Retry-After` and `Cache-Control: no-store`.
- *   Missing IPs and Redis failures fail open. OPTIONS requests bypass the
- *   limiter entirely.
+ *   client IP. Explicitly marked speculative page prefetches bypass the page
+ *   limiter; API requests remain limited regardless of their headers.
+ *   Allowed responses carry `X-RateLimit-*` headers; blocked requests receive
+ *   a 429 with `Retry-After` and `Cache-Control: no-store`. Missing IPs and
+ *   Redis failures fail open. OPTIONS requests bypass the limiter entirely.
  * - API routes only: for mutating methods (POST, PUT, DELETE, PATCH) validates
  *   origin/referer against allowed origins (via URL parsing) to prevent CSRF;
  *   safe methods (GET, HEAD) skip that check. Enforces a 2MB body limit —
@@ -117,6 +133,13 @@ export async function proxy(request: NextRequest): Promise<NextResponse | undefi
 
   const { pathname } = request.nextUrl;
   const isApi = pathname.startsWith('/api/');
+
+  // Next.js marks speculative page requests explicitly. Keep ordinary RSC
+  // navigations limited, and never let a prefetch header bypass API limits.
+  if (!isApi && isPagePrefetch(request)) {
+    return NextResponse.next();
+  }
+
   const kind: RateLimitKind = isApi ? 'api' : 'page';
   const identifier = getClientIdentifier(request);
   let limitHeaders: Record<string, string> = {};
