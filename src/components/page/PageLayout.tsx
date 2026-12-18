@@ -28,7 +28,7 @@ export function PageLayout({ children }: PageLayoutProps): JSX.Element {
       {/* Skip to main content link for keyboard and screen reader users */}
       <a
         href="#main-content"
-        className="focus:ring-ring/50 sr-only fixed top-0 left-0 z-100 block bg-black px-4 py-2 text-sm font-medium text-white focus:not-sr-only focus:ring-[3px] focus:outline-none"
+        className="focus-visible:ring-ring/50 fixed top-4 left-4 z-100 inline-flex w-fit -translate-y-16 items-center justify-center rounded-md border border-primary bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground shadow-md transition-transform focus:translate-y-0 focus-visible:ring-[3px] focus-visible:outline-none"
       >
         Skip to main content
       </a>
