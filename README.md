@@ -83,7 +83,7 @@ Open your browser at [http://localhost:3000](http://localhost:3000)
 
 ### 🔑 Redis (optional) — page + API rate limiting
 
-The site proxy (`src/proxy.ts`) rate-limits public pages and `/api/*` routes with Upstash Redis sliding windows, keyed by client IP. Explicitly marked speculative page prefetches bypass the page quota; ordinary page visits, including normal RSC navigations, remain limited. API requests remain limited even if they carry a prefetch marker. Static assets and SEO files (`_next/`, `favicon.ico`, `robots.txt`, `sitemap*.xml`, `llms.txt`, `paths.txt`, and common asset extensions) are left unthrottled.
+The site proxy (`src/proxy.ts`) rate-limits public pages and `/api/*` routes with Upstash Redis sliding windows, keyed by client IP. Explicitly marked speculative page prefetches bypass the page quota; ordinary page visits, including normal RSC navigations, remain limited. Next.js strips App Router Flight headers before calling the Proxy function, so page prefetches are excluded in the proxy matcher, before the function runs. API requests always reach the proxy and remain limited even if they carry a prefetch marker. Static assets and SEO files (`_next/`, `favicon.ico`, `robots.txt`, `sitemap*.xml`, `llms.txt`, `paths.txt`, and common asset extensions) are left unthrottled.
 
 Default limits per client IP:
 
