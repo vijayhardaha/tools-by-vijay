@@ -116,7 +116,7 @@ export const FAQS: FaqItem[] = [
     heading: 'Are there any rate limits or usage caps?',
     headingId: 'are-there-any-rate-limits',
     answer:
-      'No. There are no rate limits, daily caps, or throttling on any of the tools. You can use them as often as you like without any restrictions. If the platform experiences extraordinary traffic, performance optimizations may be applied, but intentional usage limits will never be introduced.',
+      'There are no daily usage caps. To protect availability, public page requests are limited to 60 per minute and API requests to 30 per minute per client IP. Speculative page prefetches do not count toward the page limit. Requests are allowed when the rate-limit store is unavailable or not configured.',
   },
   {
     heading: 'Which browsers and devices are supported?',
