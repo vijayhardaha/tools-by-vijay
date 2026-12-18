@@ -10,6 +10,7 @@
  * ========================================================================
  */
 
+import { unstable_doesMiddlewareMatch } from 'next/experimental/testing/server';
 import { NextRequest } from 'next/server';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -90,6 +91,16 @@ describe('proxy rate limiting', () => {
     expect(response?.headers.get('x-middleware-next')).toBe('1');
   });
 
+  it.each([
+    ['next-router-prefetch', '1'],
+    ['next-router-segment-prefetch', '/_tree'],
+    ['purpose', 'PrEfEtCh'],
+  ])('keeps page %s prefetches out of the proxy matcher', async (header, value) => {
+    const { config } = await import('../proxy');
+
+    expect(unstable_doesMiddlewareMatch({ config, url: '/about', headers: { [header]: value } })).toBe(false);
+  });
+
   it('still limits ordinary RSC page requests, including _rsc URLs', async () => {
     const { proxy } = await import('../proxy');
 
@@ -112,6 +123,18 @@ describe('proxy rate limiting', () => {
 
     expect(checkRateLimitMock).toHaveBeenCalledWith('api', '203.0.113.5');
     expect(response?.status).toBe(200);
+  });
+
+  it('keeps API requests in the proxy matcher when they carry prefetch markers', async () => {
+    const { config } = await import('../proxy');
+
+    expect(
+      unstable_doesMiddlewareMatch({
+        config,
+        url: '/api/og',
+        headers: { 'next-router-prefetch': '1', purpose: 'prefetch' },
+      })
+    ).toBe(true);
   });
 
   it('uses the API bucket for /api/* paths', async () => {

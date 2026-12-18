@@ -227,6 +227,16 @@ export async function proxy(request: NextRequest): Promise<NextResponse | undefi
 
 export const config = {
   matcher: [
-    '/((?!_next/|favicon\\.ico$|robots\\.txt$|sitemap[^/]*\\.xml$|llms\\.txt$|paths\\.txt$|.*\\.(?:svg|png|jpg|jpeg|gif|webp|ico|css|js|woff|woff2|ttf|map)$).*)',
+    {
+      source:
+        '/((?!api/|_next/|favicon\\.ico$|robots\\.txt$|sitemap[^/]*\\.xml$|llms\\.txt$|paths\\.txt$|.*\\.(?:svg|png|jpg|jpeg|gif|webp|ico|css|js|woff|woff2|ttf|map)$).*)',
+      missing: [
+        { type: 'header', key: 'next-router-prefetch' },
+        { type: 'header', key: 'next-router-segment-prefetch' },
+        { type: 'header', key: 'purpose', value: '[Pp][Rr][Ee][Ff][Ee][Tt][Cc][Hh]' },
+      ],
+    },
+    // API requests must still reach the proxy even when they carry prefetch headers.
+    '/api/:path*',
   ],
 };
