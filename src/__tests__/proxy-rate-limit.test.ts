@@ -76,6 +76,44 @@ describe('proxy rate limiting', () => {
     expect(response?.status).toBe(200);
   });
 
+  it.each([
+    ['next-router-prefetch', '1'],
+    ['next-router-segment-prefetch', '/_tree'],
+    ['purpose', 'PrEfEtCh'],
+  ])('bypasses page rate limiting for %s prefetch markers', async (header, value) => {
+    const { proxy } = await import('../proxy');
+
+    const response = await proxy(makeRequest('/about', { headers: { [header]: value } }));
+
+    expect(checkRateLimitMock).not.toHaveBeenCalled();
+    expect(response?.status).toBe(200);
+    expect(response?.headers.get('x-middleware-next')).toBe('1');
+  });
+
+  it('still limits ordinary RSC page requests, including _rsc URLs', async () => {
+    const { proxy } = await import('../proxy');
+
+    const response = await proxy(
+      makeRequest('/about?_rsc=abc', { headers: { rsc: '1', 'x-forwarded-for': '203.0.113.5' } })
+    );
+
+    expect(checkRateLimitMock).toHaveBeenCalledWith('page', '203.0.113.5');
+    expect(response?.status).toBe(200);
+  });
+
+  it('keeps API requests rate limited when they carry prefetch markers', async () => {
+    const { proxy } = await import('../proxy');
+
+    const response = await proxy(
+      makeRequest('/api/og', {
+        headers: { 'next-router-prefetch': '1', purpose: 'prefetch', 'x-forwarded-for': '203.0.113.5' },
+      })
+    );
+
+    expect(checkRateLimitMock).toHaveBeenCalledWith('api', '203.0.113.5');
+    expect(response?.status).toBe(200);
+  });
+
   it('uses the API bucket for /api/* paths', async () => {
     const { proxy } = await import('../proxy');
 
