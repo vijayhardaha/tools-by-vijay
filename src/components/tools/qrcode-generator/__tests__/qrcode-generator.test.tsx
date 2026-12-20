@@ -21,9 +21,9 @@ describe('QRCodeGenerator tool', () => {
     const input = screen.getAllByRole('textbox')[0];
     expect(input).toHaveValue(EXAMPLES[0].data.input as string);
 
-    // qrcode.react renders an SVG by default.
+    // QRCodeCanvas renders a <canvas> element with the QR code.
     await vi.waitFor(() => {
-      expect(document.querySelector('svg')).toBeInTheDocument();
+      expect(document.querySelector('canvas')).toBeInTheDocument();
     });
   });
 
