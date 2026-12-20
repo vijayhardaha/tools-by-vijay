@@ -29,12 +29,6 @@ export default defineConfig({
     // or browser-dependent code, switch to 'jsdom' or 'happy-dom'.
     environment: 'jsdom',
 
-    // Reuse worker module graph across test files — tests clean up their own
-    // mocks and globals, and this avoids re-importing heavy modules per file.
-    // Note: disables per-file isolation. If tests need full isolation,
-    // remove this and consider pool: 'vmThreads' for a faster isolated setup.
-    isolate: false,
-
     // Generous per-test budget: coverage instrumentation slows cold imports
     // of heavy config graphs past the 5s default under load spikes.
     testTimeout: 20000,
